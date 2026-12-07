@@ -4,9 +4,8 @@ main: dev.custom.limbopos.LimboPositionFix
 api-version: '1.21'
 author: you
 description: >
-  Remembers where a player was standing inside a limbo world and restores
-  that position on rejoin, instead of LibreLogin Next dropping them back
-  at limbo spawn every time.
+  Restores a player's last game-world location after authentication and
+  remembers their limbo position if they disconnect before authenticating.
 softdepend: [LibreLogin]
 commands:
   limboposreload:

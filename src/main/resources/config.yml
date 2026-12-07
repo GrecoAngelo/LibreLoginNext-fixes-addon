@@ -3,7 +3,6 @@
 limbo-worlds:
   - "limbo"
 
-# How many ticks to wait after PlayerJoinEvent before re-applying the saved
-# limbo position. This needs to run AFTER LibreLogin Next's own teleport to
-# limbo spawn, so a small delay (1-3 ticks) is safest. 20 ticks = 1 second.
+# How many ticks to wait before restoring a saved limbo or game-world position.
+# This needs to run after LibreLogin Next's teleport. 20 ticks = 1 second.
 restore-delay-ticks: 2
