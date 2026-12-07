@@ -2,6 +2,9 @@ package dev.custom.limbopos;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -10,6 +13,8 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -22,15 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * unauthenticated player at the limbo world's spawn point on join - it does
  * not remember where they were standing in limbo before they disconnected.
  *
- * This listener:
- *  1. On quit, if the player is currently inside a configured limbo world,
- *     remembers their exact location.
- *  2. On join, if they land back in a limbo world and we have a saved
- *     location for it, teleports them there a couple of ticks later
- *     (after LibreLogin Next's own join-teleport has already happened).
- *  3. On PlayerChangedWorldEvent, if they just left a limbo world (i.e. they
- *     authenticated and got sent to the real lobby/server), the saved
- *     location is discarded since it's no longer relevant.
+ * The listener keeps limbo positions in memory and persists each player's
+ * last non-limbo location, restoring it after they leave limbo.
  *
  * This does not call any LibreLogin Next API directly, so it keeps working
  * even across LibreLogin Next updates as long as the limbo world names in
@@ -40,12 +38,16 @@ public class LimboPositionListener implements Listener {
 
     private final LimboPositionFix plugin;
     private final Map<UUID, Location> savedLimboLocations = new ConcurrentHashMap<>();
+    private final Map<UUID, SavedLocation> savedGameLocations = new ConcurrentHashMap<>();
+    private final File locationsFile;
     private List<String> limboWorlds;
     private long restoreDelayTicks;
 
     public LimboPositionListener(LimboPositionFix plugin) {
         this.plugin = plugin;
+        this.locationsFile = new File(plugin.getDataFolder(), "locations.yml");
         reloadSettings();
+        loadGameLocations();
     }
 
     public void reloadSettings() {
@@ -54,7 +56,9 @@ public class LimboPositionListener implements Listener {
     }
 
     public void clearAll() {
+        saveGameLocations();
         savedLimboLocations.clear();
+        savedGameLocations.clear();
     }
 
     private boolean isLimboWorld(String worldName) {
@@ -69,6 +73,10 @@ public class LimboPositionListener implements Listener {
         if (isLimboWorld(worldName)) {
             savedLimboLocations.put(player.getUniqueId(), player.getLocation().clone());
             plugin.getLogger().fine("Saved limbo location for " + player.getName());
+        } else {
+            savedGameLocations.put(player.getUniqueId(), SavedLocation.from(player.getLocation()));
+            saveGameLocations();
+            plugin.getLogger().fine("Saved game location for " + player.getName());
         }
     }
 
@@ -114,11 +122,108 @@ public class LimboPositionListener implements Listener {
         String fromWorld = event.getFrom().getName();
         String toWorld = player.getWorld().getName();
 
-        // Left a limbo world for a non-limbo world -> they authenticated.
-        // The saved position is no longer needed.
+        // Leaving limbo means authentication completed; restore their last game location.
         if (isLimboWorld(fromWorld) && !isLimboWorld(toWorld)) {
             savedLimboLocations.remove(player.getUniqueId());
-            plugin.getLogger().fine("Cleared limbo location for " + player.getName() + " (authenticated)");
+            plugin.getLogger().fine("Cleared limbo location for " + player.getName());
+            Bukkit.getScheduler().runTaskLater(plugin, () -> restoreGameLocation(player), restoreDelayTicks);
+        }
+    }
+
+    private void restoreGameLocation(Player player) {
+        if (!player.isOnline() || isLimboWorld(player.getWorld().getName())) {
+            return;
+        }
+
+        SavedLocation saved = savedGameLocations.get(player.getUniqueId());
+        if (saved == null) {
+            return;
+        }
+
+        World world = Bukkit.getWorld(saved.worldName());
+        if (world == null) {
+            plugin.getLogger().warning("Cannot restore last location for " + player.getName()
+                    + ": world '" + saved.worldName() + "' is not loaded");
+            return;
+        }
+
+        if (!player.teleport(saved.toLocation(world))) {
+            plugin.getLogger().warning("Could not restore last location for " + player.getName());
+            return;
+        }
+        plugin.getLogger().fine("Restored last game location for " + player.getName());
+    }
+
+    private void loadGameLocations() {
+        if (!locationsFile.isFile()) {
+            return;
+        }
+
+        YamlConfiguration data = YamlConfiguration.loadConfiguration(locationsFile);
+        ConfigurationSection players = data.getConfigurationSection("players");
+        if (players == null) {
+            return;
+        }
+
+        for (String id : players.getKeys(false)) {
+            try {
+                UUID uuid = UUID.fromString(id);
+                String path = "players." + id;
+                String world = data.getString(path + ".world");
+                if (world == null || !data.contains(path + ".x") || !data.contains(path + ".y")
+                        || !data.contains(path + ".z")) {
+                    plugin.getLogger().warning("Skipping incomplete saved location for player " + id);
+                    continue;
+                }
+
+                savedGameLocations.put(uuid, new SavedLocation(
+                        world,
+                        data.getDouble(path + ".x"),
+                        data.getDouble(path + ".y"),
+                        data.getDouble(path + ".z"),
+                        (float) data.getDouble(path + ".yaw"),
+                        (float) data.getDouble(path + ".pitch")
+                ));
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().warning("Skipping saved location with invalid player UUID: " + id);
+            }
+        }
+    }
+
+    private void saveGameLocations() {
+        YamlConfiguration data = new YamlConfiguration();
+        for (Map.Entry<UUID, SavedLocation> entry : savedGameLocations.entrySet()) {
+            String path = "players." + entry.getKey();
+            SavedLocation location = entry.getValue();
+            data.set(path + ".world", location.worldName());
+            data.set(path + ".x", location.x());
+            data.set(path + ".y", location.y());
+            data.set(path + ".z", location.z());
+            data.set(path + ".yaw", location.yaw());
+            data.set(path + ".pitch", location.pitch());
+        }
+
+        try {
+            data.save(locationsFile);
+        } catch (IOException exception) {
+            plugin.getLogger().severe("Could not save player locations: " + exception.getMessage());
+        }
+    }
+
+    private record SavedLocation(String worldName, double x, double y, double z, float yaw, float pitch) {
+        private static SavedLocation from(Location location) {
+            return new SavedLocation(
+                    location.getWorld().getName(),
+                    location.getX(),
+                    location.getY(),
+                    location.getZ(),
+                    location.getYaw(),
+                    location.getPitch()
+            );
+        }
+
+        private Location toLocation(World world) {
+            return new Location(world, x, y, z, yaw, pitch);
         }
     }
 }

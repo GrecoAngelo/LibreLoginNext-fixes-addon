@@ -5,13 +5,13 @@
 [![LibreLogin Next](https://img.shields.io/badge/LibreLogin%20Next-Compatible-green?style=flat-square)](https://github.com/kyngs/LibreLogin)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
 
-Standalone Paper plugin that prevents LibreLogin Next from resetting a player's coordinates to limbo spawn every time they reconnect while unauthenticated. Works without hooking into LibreLogin Next.
+Standalone Paper plugin that restores a player's last game-world location after they authenticate, and remembers their position in limbo if they disconnect before authenticating. Works without hooking into LibreLogin Next.
 
 ## How it works
 
-1. **Disconnect (`PlayerQuitEvent`):** If the player is in a world listed under `limbo-worlds` in `config.yml`, their exact location is cached in memory.
-2. **Reconnect (`PlayerJoinEvent`):** A few ticks after LibreLogin Next runs its spawn teleport, this plugin teleports the player back to their cached coordinates.
-3. **Authentication (`PlayerChangedWorldEvent`):** Once the player logs in and gets moved out of the limbo world, the cached location is cleared from memory.
+1. **Disconnect (`PlayerQuitEvent`):** If the player is in limbo, their limbo position is cached for the next reconnect. If they leave from a game world, that world, position, and view direction are saved to `locations.yml`.
+2. **Reconnect (`PlayerJoinEvent`):** If they previously disconnected in limbo, their limbo position is restored after LibreLogin Next's spawn teleport.
+3. **Authentication (`PlayerChangedWorldEvent`):** Once they leave limbo, their saved game-world location is restored after the configured delay. Disconnecting while unauthenticated does not replace the saved game location.
 
 Because this only listens to standard Bukkit/Paper events, it will not break across LibreLogin Next API changes.
 
@@ -38,8 +38,8 @@ This plugin tracks **worlds on a single Paper server**.
 limbo-worlds:
   - "limbo"
 
-# Ticks to wait after join before restoring the saved position.
-# Increase this if LibreLogin Next's spawn teleport still overrides the position.
+# Ticks to wait before restoring either saved position.
+# Increase this if another plugin teleports the player after LibreLogin Next.
 restore-delay-ticks: 2
 ```
 
@@ -71,7 +71,8 @@ Requires **JDK 21**.
 
 ## Notes
 
-* Saved positions are kept in memory only. A server restart clears them, meaning players will land at limbo spawn once after a restart before tracking resumes.
+* Game-world positions are stored in `plugins/LimboPositionFix/locations.yml` and survive restarts. Limbo positions are kept in memory only.
+* A player's game-world position is recorded when they disconnect outside limbo. Existing users get a saved position after their first disconnect in a game world with this plugin enabled.
 
 ## License
 
