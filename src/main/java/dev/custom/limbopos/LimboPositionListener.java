@@ -12,6 +12,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.spigotmc.event.player.PlayerSpawnLocationEvent;
 
 import java.io.File;
 import java.io.IOException;
@@ -63,6 +64,21 @@ public class LimboPositionListener implements Listener {
 
     private boolean isLimboWorld(String worldName) {
         return limboWorlds.stream().anyMatch(w -> w.equalsIgnoreCase(worldName));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onSpawnLocation(PlayerSpawnLocationEvent event) {
+        // Capture the normal saved spawn before LibreLogin changes it to limbo at HIGHEST priority.
+        Location initialLocation = event.getSpawnLocation();
+        World world = initialLocation.getWorld();
+        if (world == null || isLimboWorld(world.getName())) {
+            return;
+        }
+
+        UUID uuid = event.getPlayer().getUniqueId();
+        savedGameLocations.put(uuid, SavedLocation.from(initialLocation));
+        saveGameLocations();
+        plugin.getLogger().fine("Captured pre-auth game location for " + event.getPlayer().getName());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
