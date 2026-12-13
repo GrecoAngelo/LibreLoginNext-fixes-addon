@@ -9,9 +9,10 @@ Standalone Paper plugin that restores a player's last game-world location after 
 
 ## How it works
 
-1. **Disconnect (`PlayerQuitEvent`):** If the player is in limbo, their limbo position is cached for the next reconnect. If they leave from a game world, that world, position, and view direction are saved to `locations.yml`.
-2. **Reconnect (`PlayerJoinEvent`):** If they previously disconnected in limbo, their limbo position is restored after LibreLogin Next's spawn teleport.
-3. **Authentication (`PlayerChangedWorldEvent`):** Once they leave limbo, their saved game-world location is restored after the configured delay. Disconnecting while unauthenticated does not replace the saved game location.
+1. **Before authentication (`PlayerSpawnLocationEvent`):** The player's normal saved game location is captured before LibreLogin Next changes their spawn to limbo. This also seeds locations for returning players who did not yet have an entry in `locations.yml`.
+2. **Disconnect (`PlayerQuitEvent`):** If the player is in limbo, their limbo position is cached for the next reconnect. If they leave from a game world, that world, position, and view direction are saved to `locations.yml`.
+3. **Reconnect (`PlayerJoinEvent`):** If they previously disconnected in limbo, their limbo position is restored after LibreLogin Next's spawn teleport.
+4. **Authentication (`PlayerChangedWorldEvent`):** Once they leave limbo, their saved game-world location is restored after the configured delay. Disconnecting while unauthenticated does not replace the saved game location.
 
 Because this only listens to standard Bukkit/Paper events, it will not break across LibreLogin Next API changes.
 
@@ -72,7 +73,7 @@ Requires **JDK 21**.
 ## Notes
 
 * Game-world positions are stored in `plugins/LimboPositionFix/locations.yml` and survive restarts. Limbo positions are kept in memory only.
-* A player's game-world position is recorded when they disconnect outside limbo. Existing users get a saved position after their first disconnect in a game world with this plugin enabled.
+* A player's game-world position is captured on login before LibreLogin Next moves them to limbo and updated when they disconnect outside limbo. The first-ever join uses the server's normal first-spawn location.
 
 ## License
 
